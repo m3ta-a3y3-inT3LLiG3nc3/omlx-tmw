@@ -406,6 +406,16 @@ class TestMiniMaxM3CacheHandlers:
 
     def test_restored_single_caches_merge_and_extract_for_batch_requests(self):
         mx = pytest.importorskip("mlx.core")
+        # Production serves the vendored minimax module (its batch cache is
+        # mlx-lm's, whose KVCache has keys_and_values). Apply the compat
+        # patch before importing, like the qwen4 seam test does, or this
+        # test exercises upstream mlx-vlm's module, whose own KVCache has
+        # no keys_and_values() and merge/extract stay on vlm cache classes.
+        from omlx.patches.mlx_vlm_minimax_m3_compat import (
+            apply_mlx_vlm_minimax_m3_compat_patch,
+        )
+
+        apply_mlx_vlm_minimax_m3_compat_patch()
         language = pytest.importorskip("mlx_vlm.models.minimax_m3_vl.language")
         handler = MiniMaxM3KVCacheHandler()
 

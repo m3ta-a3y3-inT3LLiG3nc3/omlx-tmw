@@ -408,7 +408,17 @@ class TestCheckAndEnforce:
 
         enforcer._engine_pool._unload_engine.side_effect = fake_unload
 
-        with patch("omlx.process_memory_enforcer.mx") as mock_mx:
+        # _current_usage_bytes() maxes MLX telemetry against the kernel
+        # phys_footprint; pin the footprint to 0 (the pattern the telemetry
+        # tests in this file use) so the cycled MLX readings drive the
+        # eviction loop exactly as the comments below describe.
+        with (
+            patch("omlx.process_memory_enforcer.mx") as mock_mx,
+            patch(
+                "omlx.process_memory_enforcer.get_phys_footprint",
+                return_value=0,
+            ),
+        ):
             mock_mx.get_active_memory.side_effect = _cycling(
                 [
                     15 * 1024**3,  # Initial check (over limit)

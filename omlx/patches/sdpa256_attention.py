@@ -289,6 +289,25 @@ def _flash_sdpa256(queries, keys, values, scale, mask, sinks=None):
     return _array_tiled_sdpa256(queries, keys, values, scale, mask, sinks)
 
 
+def _is_rebindable_sdpa(attr, original) -> bool:
+    """Whether a model module's SDPA reference may be rebound to our wrapper.
+
+    True for the base function itself, and for a wrapper installed by one
+    of omlx's own attention patches (TurboQuant / FA-256 / sdpa256): those
+    are generic SDPA seams like this one, and an earlier patch in the
+    stack must not silently opt a module out of this route. The
+    identity-only check did exactly that whenever another omlx patch was
+    applied first -- the module then held that patch's wrapper, not the
+    base function, and head-dim-256 array-mask calls stayed on the
+    unfused O(L^2) dispatch (the Qwen4 mask-dense seam regression). A
+    function defined by a model package itself is never touched.
+    """
+    if attr is original:
+        return True
+    module = getattr(attr, "__module__", "") or ""
+    return module.startswith("omlx.patches.")
+
+
 def _should_route(queries, keys, cache, mask, sinks) -> bool:
     # Never raise: any unexpected input must fall through to the original SDPA,
     # never break a request. Worst case we decline to engage.
@@ -384,7 +403,9 @@ def apply_sdpa256_attention_patch(min_kv_len: int = _SDPA256_MIN_KV_LEN) -> bool
     for mod_name, mod in list(sys.modules.items()):
         if mod is None or not mod_name.startswith("mlx_lm.models."):
             continue
-        if getattr(mod, "scaled_dot_product_attention", None) is original_sdpa:
+        if _is_rebindable_sdpa(
+            getattr(mod, "scaled_dot_product_attention", None), original_sdpa
+        ):
             mod.scaled_dot_product_attention = patched_sdpa
 
     # mlx-vlm carries its own base SDPA (a distinct function, TurboQuant-aware
@@ -423,9 +444,9 @@ def apply_sdpa256_attention_patch(min_kv_len: int = _SDPA256_MIN_KV_LEN) -> bool
             for mod_name, mod in list(sys.modules.items()):
                 if mod is None or not mod_name.startswith("mlx_vlm.models."):
                     continue
-                if (
-                    getattr(mod, "scaled_dot_product_attention", None)
-                    is original_vlm_sdpa
+                if _is_rebindable_sdpa(
+                    getattr(mod, "scaled_dot_product_attention", None),
+                    original_vlm_sdpa,
                 ):
                     mod.scaled_dot_product_attention = patched_vlm_sdpa
 
