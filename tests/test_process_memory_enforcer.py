@@ -412,10 +412,20 @@ class TestCheckAndEnforce:
         # phys_footprint; pin the footprint to 0 (the pattern the telemetry
         # tests in this file use) so the cycled MLX readings drive the
         # eviction loop exactly as the comments below describe.
+        # Also pin the decoded-image cache clear to a no-op: when usage is
+        # over the soft watermark the enforcer clears that cache and, if it
+        # released bytes, re-reads usage before the eviction loop. The cache
+        # is module-global, so under xdist its contents depend on whichever
+        # tests ran earlier in the worker; a stray non-empty cache consumes
+        # the "after eviction" reading early and the loop never runs.
         with (
             patch("omlx.process_memory_enforcer.mx") as mock_mx,
             patch(
                 "omlx.process_memory_enforcer.get_phys_footprint",
+                return_value=0,
+            ),
+            patch(
+                "omlx.process_memory_enforcer.clear_image_decode_cache",
                 return_value=0,
             ),
         ):
